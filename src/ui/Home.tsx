@@ -20,8 +20,8 @@ import {
   Sparkles,
 } from 'lucide-react'
 import type { Task } from '../core/plan.ts'
-import { exampleProfile, plan, stageIndex, starterTasks } from '../core/plan.ts'
-import { countdown, displayTime, validTime } from '../core/dates.ts'
+import { plan, stageIndex, starterTasks } from '../core/plan.ts'
+import { countdown, defaultYear, displayTime, instant, validTime } from '../core/dates.ts'
 import { matchHome, scoreComparison } from '../core/search.ts'
 import type { Policy } from '../core/types.ts'
 import { useApp } from './context.ts'
@@ -30,7 +30,10 @@ import { AddNotice, AskCard, CheckButton, Modal } from './shared.tsx'
 export function Home() {
   const { data, docs, now, open, demoMode, demo, reminders, update, go, toast } = useApp()
   const { profile, completed } = data
-  const stages = plan(profile || exampleProfile(now), docs)
+  const stages = plan(
+    profile || { year: defaultYear(now), school: '', college: '', targets: [], scores: {} },
+    docs,
+  )
   const current = stageIndex(stages, now)
   const [view, setView] = useState<number | null>(null)
   const selected = view ?? current
@@ -151,7 +154,7 @@ export function Home() {
 
       {visible.length > 0 &&
         (visible[0].at <= now.slice(0, 10) + 'T23:59' ||
-          new Date(visible[0].at).getTime() - new Date(now).getTime() <= 604800000) && (
+          instant(visible[0].at) - instant(now) <= 604800000) && (
           <button className="due-bar" onClick={() => open({ type: 'noticeList' })}>
             <Bell size={18} />
             <b>{countdown(visible[0].at, now)}</b>

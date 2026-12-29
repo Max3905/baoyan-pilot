@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { policies } from '../src/data/policies.ts'
 import { answerQuestion, chunkText, explicitScores, matchHome } from '../src/core/search.ts'
 import { exampleProfile } from '../src/core/plan.ts'
+import { rankPercent } from '../src/core/rank.ts'
 import { dateHints, fromText, safeLink, suggestMeta } from '../src/core/importer.ts'
 
 const now = '2026-12-29T09:15'
@@ -63,6 +64,92 @@ test('year filters never backfill an explicitly requested cohort', () => {
   check('2027届研招网填报日期', 'chsi-2027', /10 月 18 日/)
 })
 
+test('unknown or ambiguous short names cannot fall through to a previous school or the profile', () => {
+  const previous = ask('江南大学的截止时间').evidence
+  for (const q of [
+    '我想去北大保研排名要多少',
+    '我想申请清华的推免，专业排名要求是多少',
+    '想去电子科大，报名材料是什么？',
+    '清华大学和江南大学报名时间？',
+    '我是哈理工计算机学院，我有资格吗',
+    '湖大报名材料',
+    '江大需要什么材料？',
+    '哈工大绩点要求呢？',
+  ]) {
+    const result = ask(q, { previous })
+    assert.deepEqual(ids(result), [], q)
+    assert.match(result.text, /全称/, q)
+  }
+  check('我校自动化学院有什么要求', 'hrbust-2027', /3\.0/)
+  check('上海交大自动化与感知学院六级要求', 'sjtu-2027', /425/)
+  assert.deepEqual(ids(ask('哈理工保研条件', { profile: { ...profile, college: '法学院' } })), [])
+})
+
+test('dates, admission cohorts and ambiguous years cannot silently fall back to a historical notice', () => {
+  for (const q of [
+    '哈理工自动化2028年有什么条件？',
+    '研招网2028什么时候开始填报',
+    '本校今年能保吗',
+    '我2024级能申请吗',
+    '哈理工2028年6月截止吗',
+    '2027届和2028届各有什么材料要求',
+  ]) {
+    assert.deepEqual(ids(ask(q)), [], q)
+  }
+  check('2024级，预计2028届毕业，湖南大学认定时间', 'hnu-2028', /6 月 30 日/)
+  check('2027年江南大学预报名时间', 'jiangnan-2027', /月/)
+})
+
+test('explicit grade supersedes a different academic phase even before onboarding', () => {
+  for (const [question, header] of [
+    ['我现在大一，应该做什么？', '大一 · 打好基础'],
+    ['本人大三该准备什么', '大三 · 定位目标'],
+    ['我今天大三下，怎样规划？', '大三下 · 准备材料'],
+    ['现在大三，暑假需要干嘛？', '大三暑假 · 推荐与接收'],
+    ['大四下需要做什么？', '大四下 · 确认结果'],
+  ]) {
+    for (const p of [null, profile]) {
+      const answer = ask(question, { profile: p })
+      assert.ok(answer.text.startsWith(header), question)
+      assert.equal(answer.label, '规划建议')
+    }
+  }
+})
+
+test('rank fractions, assessment scores, incomplete and impossible ranks never borrow the profile rank', () => {
+  for (const value of ['18/120', '１８／１２０', ' 18 / 120 ', '15.00%', '15％', '15']) {
+    assert.equal(rankPercent(value), 15, value)
+  }
+  for (const value of ['0/16', '21/20', '0', '-5', '', '1/0', '101', '0.001', '2/3/4', '12e0']) {
+    assert.equal(rankPercent(value), undefined, value)
+  }
+  assert.equal(rankPercent('2001/10000'), 20.01)
+  assert.deepEqual(explicitScores('专业排名18/120，综测排名第12名，共78人，六级考了510分'), {
+    rank: 15,
+    assessment: 15.39,
+    cet6: 510,
+  })
+  assert.match(ask('哈理工专业第20名，共100人可以吗').text, /20%，达到/)
+  assert.match(ask('专业排名 21/100 能保研吗').text, /21%，未到/)
+  for (const q of [
+    '专业第18名能保研吗',
+    '我排名第12名，能保研吗？',
+    '专业排名48/39够不够',
+    '综测排名第15名可以吗',
+  ]) {
+    assert.match(ask(q).text, /总人数/, q)
+  }
+  assert.equal(profile.scores.rank, 16)
+})
+
+test('concrete requests for documents, reference letters and test thresholds stay on topic', () => {
+  assert.match(ask('预推免要准备什么材料').text, /学籍验证报告/)
+  check('我想读直博，需要几封推荐信？', 'jiangnan-2027', /两名/)
+  check('北京科技大学直博要推荐信吗？', 'ustb-2027', /两份/)
+  assert.match(ask('江南大学有没有英语门槛').note, /未明确外语分数线/)
+  assert.doesNotMatch(ask('上交大六级至少多少分').note, /未明确外语分数线/)
+})
+
 test('2028 schedule changes cite examples and preserve college-specific conditions', () => {
   const shift = ask('2028 届推免时间提前了吗？', { profile: null })
   assert.equal(shift.evidence.length, 3)
@@ -89,6 +176,13 @@ test('scores compare each metric separately with boundary values', () => {
     cet6: 431,
   })
   assert.deepEqual(explicitScores('绩点是90，排名前150%，英语四级850'), {})
+  for (const question of [
+    '我绩点90能保研吗？',
+    '我的排名前150%，能保研吗？',
+    '英语六级850能申请上海交大吗？',
+  ]) {
+    assert.match(ask(question).text, /核对提问中的成绩/)
+  }
   assert.match(ask('华北电力大学（保定）四级要求').text, /尚未填写/)
 })
 
@@ -130,6 +224,11 @@ test('a user document supports institution inference, source trace and priority 
     importedAt: now,
   }
   const opts = { policies: [...policies, local] }
+  assert.deepEqual(ids(ask('哈理工2028届什么时候提交材料？', opts)), ['local-a'])
+  const another = { ...local, college: '建筑学院', id: 'local-other' }
+  const two = { policies: [...opts.policies, another] }
+  assert.deepEqual(ids(ask('哈理工建筑学院什么时候提交材料？', two)), ['local-other'])
+  assert.deepEqual(ids(ask('哈理工建筑学院什么时候提交材料？', { ...two, scope: local.id })), [])
   const a = ask('我校什么时候提交材料？', opts)
   assert.deepEqual(ids(a), ['local-a'])
   assert.match(a.evidence[0].section, /第 1 段/)

@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react'
 import { defaultYear } from '../core/dates.ts'
+import { rankPercent } from '../core/rank.ts'
 import { initialData, parseBackup, download } from '../core/storage.ts'
 import type { Profile, Metric } from '../core/types.ts'
 import { metricLabels } from '../core/types.ts'
@@ -31,6 +32,10 @@ export function ProfileForm({ advanced, personal }: { advanced?: boolean; person
   const [target, setTarget] = useState('')
   const [error, setError] = useState('')
   const [scores, setScores] = useState<Profile['scores']>(current?.scores || {})
+  const [ranks, setRanks] = useState({
+    rank: String(current?.scores.rank ?? ''),
+    assessment: String(current?.scores.assessment ?? ''),
+  })
   const schools = [...new Set(docs.filter((d) => d.kind === 'home').map((d) => d.school))]
   const colleges = [
     ...new Set(
@@ -55,7 +60,26 @@ export function ProfileForm({ advanced, personal }: { advanced?: boolean; person
       return
     }
     const list = [...new Set([...targets, target.trim()].filter(Boolean))]
-    const profile = { year, school: school.trim(), college: college.trim(), targets: list, scores }
+    const normalizedScores = { ...scores }
+    for (const key of ['rank', 'assessment'] as const) {
+      const percent = rankPercent(ranks[key])
+      if (ranks[key].trim() && percent === undefined) {
+        setError(
+          metricLabels[key].replace('前', '') +
+            '请填 0 到 100 之间的正数（最多两位小数），或填名次/总人数，例如 18/120。名次不能超过总人数。',
+        )
+        setMore(true)
+        return
+      }
+      normalizedScores[key] = percent
+    }
+    const profile = {
+      year,
+      school: school.trim(),
+      college: college.trim(),
+      targets: list,
+      scores: normalizedScores,
+    }
     if (demo && personal) demoMode(false)
     update({ profile }, personal)
     open(null)
@@ -177,19 +201,38 @@ export function ProfileForm({ advanced, personal }: { advanced?: boolean; person
             </div>
             <div className="score-grid">
               {(Object.keys(metricLabels) as Metric[]).map((key) => {
-                const percent = ['rank', 'assessment'].includes(key)
+                if (key === 'rank' || key === 'assessment') {
+                  const percentage = rankPercent(ranks[key])
+                  return (
+                    <label key={key} className="field">
+                      <span>{metricLabels[key]}（%）</span>
+                      <input
+                        type="text"
+                        maxLength={18}
+                        placeholder="如 15 代表前 15%"
+                        value={ranks[key]}
+                        onChange={(e) => {
+                          setError('')
+                          setRanks({ ...ranks, [key]: e.target.value })
+                        }}
+                      />
+                      <span className="field-note" aria-live="polite">
+                        {percentage !== undefined && ranks[key].normalize('NFKC').includes('/')
+                          ? '按前 ' + percentage + '% 记录'
+                          : '也可填名次/总人数，如 18/120'}
+                      </span>
+                    </label>
+                  )
+                }
                 return (
                   <label key={key} className="field">
-                    <span>
-                      {metricLabels[key]}
-                      {percent && '（%）'}
-                    </span>
+                    <span>{metricLabels[key]}</span>
                     <input
                       type="number"
                       inputMode="decimal"
-                      placeholder={percent ? '如 15 代表前 15%' : key === 'gpa' ? '如 3.5' : '0 到 710'}
-                      max={percent ? 100 : key === 'gpa' ? 10 : 710}
-                      min={percent ? 0.01 : 0}
+                      placeholder={key === 'gpa' ? '如 3.5' : '0 到 710'}
+                      max={key === 'gpa' ? 10 : 710}
+                      min={0}
                       step={key.startsWith('cet') ? 1 : 0.01}
                       value={scores[key] ?? ''}
                       onInvalid={() => setMore(true)}

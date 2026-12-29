@@ -41,6 +41,38 @@ test('demo, grade check, citation jump, exit and privacy boundary', async ({ pag
   await expect(text(page, '看看示例')).toBeVisible()
 })
 
+test('personal rank conversion, grade overrides and unmatched schools remain separate from the demo', async ({
+  page,
+}) => {
+  await text(page, '定位目标').click()
+  await expect(page.locator('#tasks')).toContainText('确认你的专业排名')
+  await expect(page.locator('#tasks')).not.toContainText('16%')
+  await text(page, '定制我的计划').click()
+  await modal(page).getByLabel('本科院校').fill('哈尔滨理工大学')
+  await modal(page).getByLabel('所在学院').fill('自动化学院')
+  await modal(page).getByText('目标院校与成绩', { exact: false }).click()
+  const rank = modal(page).getByLabel(/专业排名前/)
+  await rank.fill('18/12')
+  await text(page, '生成我的计划').click()
+  await expect(modal(page).getByRole('alert')).toContainText('名次不能超过总人数')
+  await rank.fill('18/120')
+  await expect(modal(page)).toContainText('按前 15% 记录')
+  await text(page, '生成我的计划').click()
+  await page.reload()
+  await text(page, '我的排名能保研吗？').click()
+  await expect(page.locator('.answer-text').last()).toContainText('专业排名前 15%')
+  for (const [q, result] of [
+    ['我想申请清华的推免，排名要求是多少？', '请写清校名'],
+    ['哈理工2028年有什么条件？', '没有该范围下 2028 届的文件'],
+    ['我现在大一，应该做什么？', '大一 · 打好基础'],
+  ]) {
+    await page.getByLabel('输入保研问题').fill(q)
+    await button(page, '发送问题').click()
+    await expect(page.locator('.answer-text').last()).toContainText(result)
+    await expect(page.locator('.reply').last().locator('.refs')).toHaveCount(0)
+  }
+})
+
 test('create and persist personal plan, browse future phases, reload, backup and restore', async ({
   page,
 }) => {
