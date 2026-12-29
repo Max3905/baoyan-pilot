@@ -1,0 +1,45 @@
+name: 补充或纠正政策
+description: 提供可以公开核对的学校、学院或研招网通知
+title: "[政策] "
+body:
+  - type: markdown
+    attributes:
+      value: 只填写公开政策信息。请勿上传个人成绩、学生名单、账号、密钥、个人备份或非公开附件。
+  - type: input
+    id: school
+    attributes:
+      label: 学校、学院和校区
+      placeholder: 某大学某学院
+    validations:
+      required: true
+  - type: input
+    id: cohort
+    attributes:
+      label: 本科毕业届别
+      placeholder: 例如 2028 届
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: 文件类别
+      options:
+        - 本校推荐
+        - 院校接收
+        - 全国系统
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: 官方原文链接
+      placeholder: https://
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: 所在章节与待核对内容
+      description: 请注明具体条款、适用条件或变更前后的区别。用自己的话说明即可。
+    validations:
+      required: true

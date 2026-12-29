@@ -1,0 +1,19 @@
+name: 报告使用问题
+description: 描述操作过程和你看到的结果
+title: "[问题] "
+body:
+  - type: markdown
+    attributes:
+      value: 用示例档案复现问题。公开截图前请检查是否有真实姓名、电话、成绩、学生名单或密钥。
+  - type: input
+    id: env
+    attributes:
+      label: 设备与浏览器
+      placeholder: 例如 iPhone 与 Safari
+  - type: textarea
+    id: steps
+    attributes:
+      label: 如何复现
+      description: 写明在哪一页、按了什么、出现了什么情况以及你期待看到什么。
+    validations:
+      required: true
